@@ -2254,18 +2254,7 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         # for the parent test. When all subtests pass, unittest calls
         # addSuccess for the parent, so we don't need to emit a status here.
         if self._subtest_failures:
-            test_id = test.id()
-            now = self._now()
-            for details in self._subtest_failures:
-                self._emit_details(test_id, details, now)
-            # Emit final fail status for the parent test
-            self.status(
-                test_id=test_id,
-                test_status="fail",
-                test_tags=self.current_tags,
-                timestamp=now,
-            )
-        # Clear subtest tracking
+            self._convert(test, None, {}, "fail")
         self._subtest_failures = []
 
     def addError(
@@ -2307,10 +2296,18 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
             details = {
                 f"{name} {label}": detail for name, detail in (details or {}).items()
             }
+            if status == "fail":
+                self._subtest_failures.append(details)
+                return
             if status not in ("skip", "xfail"):
                 status = None  # type: ignore[assignment]
         else:
             test_id = test.id()
+            if status == "fail":
+                # Flush buffered subtest details before completing the parent.
+                for subtest_details in self._subtest_failures:
+                    self._emit_details(test_id, subtest_details, now)
+                self._subtest_failures = []
         if details is not None:
             self._emit_details(test_id, details, now)
         if reason is not None:

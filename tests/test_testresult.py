@@ -1380,6 +1380,45 @@ class TestExtendedToStreamDecorator(TestCase):
         self.assertEqual(events[-2].test_status, "fail")
         self.assertEqual(events[-1], ("stopTestRun",))
 
+    def test_testtools_subtest_failure_emits_parent_status(self):
+        events_during_subtests = []
+
+        class Case(TestCase):
+            def test_it(self):
+                for i in range(2):
+                    with self.subTest(i=i):
+                        self.addDetail("clue", text_content(f"clue {i}"))
+                        self.fail("boom")
+                    events_during_subtests.append(list(log._events))
+
+        case = Case("test_it")
+        log = LoggingStreamResult()
+        result = ExtendedToStreamDecorator(log)
+        result.startTestRun()
+        case.run(result)
+        result.stopTestRun()
+
+        self.assertEqual(
+            [(case.id(), "inprogress"), (case.id(), "fail")],
+            [
+                (event.test_id, event.test_status)
+                for event in log._events
+                if event[0] == "status" and event.test_status is not None
+            ],
+        )
+
+        # Details are buffered until the parent finishes, not emitted twice.
+        self.assertEqual([2, 2], [len(e) for e in events_during_subtests])
+        for i in range(2):
+            self.assertEqual(
+                f"clue {i}".encode(),
+                b"".join(
+                    event.file_bytes
+                    for event in log._events
+                    if event[0] == "status" and event.file_name == f"clue (i={i})"
+                ),
+            )
+
     def test_subtest_success_no_events(self):
         # Test that successful subtests don't generate events
         class MockSubTest:

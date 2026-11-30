@@ -2664,6 +2664,68 @@ class TestSubTest(TestCase):
         decorator.stopTestRun()
         self.assertEqual(1, summary.testsRun)
         self.assertEqual(False, summary.wasSuccessful())
+        self.assertEqual(1, len(summary.errors))
+        self.assertIn("boom", summary.errors[0][1])
+
+    def test_stream_result_reports_multiple_subtest_errors(self):
+        class Case(TestCase):
+            def test_it(self):
+                for i in range(2):
+                    with self.subTest(i=i):
+                        raise RuntimeError(f"boom {i}")
+
+        case = Case("test_it")
+        summary = StreamSummary()
+        decorator = ExtendedToStreamDecorator(summary)
+        decorator.startTestRun()
+        case.run(decorator)
+        decorator.stopTestRun()
+
+        self.assertEqual(1, summary.testsRun)
+        self.assertEqual(1, len(summary.errors))
+        self.assertEqual(case.id(), summary.errors[0][0].id())
+        self.assertIn("boom 0", summary.errors[0][1])
+        self.assertIn("boom 1", summary.errors[0][1])
+
+    def test_stream_result_subtest_and_parent_failure_count_once(self):
+        class Case(TestCase):
+            def test_it(self):
+                with self.subTest(i=1):
+                    self.fail("subtest failed")
+                self.fail("parent failed")
+
+        summary = StreamSummary()
+        decorator = ExtendedToStreamDecorator(summary)
+        decorator.startTestRun()
+        Case("test_it").run(decorator)
+        decorator.stopTestRun()
+
+        self.assertEqual(1, summary.testsRun)
+        self.assertEqual(1, len(summary.errors))
+        self.assertIn("subtest failed", summary.errors[0][1])
+        self.assertIn("parent failed", summary.errors[0][1])
+
+    def test_stream_result_does_not_fail_following_test(self):
+        class Case(TestCase):
+            def test_fail(self):
+                with self.subTest(i=1):
+                    self.fail("boom")
+
+            def test_pass(self):
+                with self.subTest(i=1):
+                    pass
+
+        summary = StreamSummary()
+        decorator = ExtendedToStreamDecorator(summary)
+        decorator.startTestRun()
+        Case("test_fail").run(decorator)
+        Case("test_pass").run(decorator)
+        decorator.stopTestRun()
+
+        self.assertEqual(2, summary.testsRun)
+        self.assertEqual(1, len(summary.errors))
+        self.assertEqual(Case("test_fail").id(), summary.errors[0][0].id())
+        self.assertIn("boom", summary.errors[0][1])
 
     def test_stream_result_counts_one_test_for_skip(self):
         class Case(TestCase):

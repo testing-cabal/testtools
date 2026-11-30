@@ -6,6 +6,14 @@ Changes and improvements to testtools_, grouped by release.
 NEXT
 ~~~~
 
+Bug fixes
+---------
+
+* Emit a final failure status for ``testtools.TestCase`` subtest failures
+  reported through ``ExtendedToStreamDecorator``. Previously, these tests
+  remained in progress in subunit streams, causing runners such as stestr
+  to report an unfinished test instead of counting a failure.
+
 2.9.2
 ~~~~~
 
