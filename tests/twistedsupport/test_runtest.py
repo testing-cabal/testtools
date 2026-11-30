@@ -660,14 +660,15 @@ class TestAsynchronousDeferredRunTest(NeedsTwistedTestCase):
         self.useFixture(DebugTwisted(False))
         reactor = self.make_reactor()
 
+        make_listening_port = self.make_listening_port
+
         class WhenItRains(TestCase):
             def it_pours(self):
                 # Add a dirty cleanup.
                 self.addCleanup(lambda: 3 / 0)
-                # Dirty the reactor.
-                from twisted.internet.protocol import ServerFactory
-
-                reactor.listenTCP(0, ServerFactory(), interface="127.0.0.1")
+                # Dirty the reactor. The outer test closes the port after
+                # checking how the runner reports the unclean reactor.
+                make_listening_port(reactor)
                 # Unhandled error.
                 defer.maybeDeferred(lambda: 2 / 0)
                 # Actual error.
