@@ -214,12 +214,11 @@ class TestRunInReactor(NeedsTwistedTestCase):
         # If there's still a selectable (e.g. a listening socket), then
         # clean() removes it from the reactor's registry.
         #
-        # Note that the socket is left open. This emulates a bug in trial.
-        from twisted.internet.protocol import ServerFactory
-
+        # Note that the socket is left open until test cleanup. This emulates
+        # a bug in trial.
         reactor = self.make_reactor()
         spinner = self.make_spinner(reactor)
-        port = reactor.listenTCP(0, ServerFactory(), interface="127.0.0.1")
+        port = self.make_listening_port(reactor)
         spinner.run(self.make_timeout(), lambda: None)
         results = spinner.get_junk()
         self.assertThat(results, Equals([port]))
@@ -239,30 +238,18 @@ class TestRunInReactor(NeedsTwistedTestCase):
         # If 'run' is given a function that leaves the reactor dirty in some
         # way, 'run' will clean up the reactor and then store information
         # about the junk. This information can be got using get_junk.
-        from twisted.internet.protocol import ServerFactory
-
         reactor = self.make_reactor()
         spinner = self.make_spinner(reactor)
-        port = spinner.run(
-            self.make_timeout(),
-            reactor.listenTCP,
-            0,
-            ServerFactory(),
-            interface="127.0.0.1",
-        )
+        port = spinner.run(self.make_timeout(), self.make_listening_port, reactor)
         self.assertThat(spinner.get_junk(), Equals([port]))
 
     def test_will_not_run_with_previous_junk(self):
         # If 'run' is called and there's still junk in the spinner's junk
         # list, then the spinner will refuse to run.
-        from twisted.internet.protocol import ServerFactory
-
         reactor = self.make_reactor()
         spinner = self.make_spinner(reactor)
         timeout = self.make_timeout()
-        spinner.run(
-            timeout, reactor.listenTCP, 0, ServerFactory(), interface="127.0.0.1"
-        )
+        spinner.run(timeout, self.make_listening_port, reactor)
         self.assertThat(
             lambda: spinner.run(timeout, lambda: None),
             Raises(MatchesException(_spinner.StaleJunkError)),
@@ -271,14 +258,10 @@ class TestRunInReactor(NeedsTwistedTestCase):
     def test_clear_junk_clears_previous_junk(self):
         # If 'run' is called and there's still junk in the spinner's junk
         # list, then the spinner will refuse to run.
-        from twisted.internet.protocol import ServerFactory
-
         reactor = self.make_reactor()
         spinner = self.make_spinner(reactor)
         timeout = self.make_timeout()
-        port = spinner.run(
-            timeout, reactor.listenTCP, 0, ServerFactory(), interface="127.0.0.1"
-        )
+        port = spinner.run(timeout, self.make_listening_port, reactor)
         junk = spinner.clear_junk()
         self.assertThat(junk, Equals([port]))
         self.assertThat(spinner.get_junk(), Equals([]))
