@@ -2224,7 +2224,7 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         self._started = False
         self._tags: TagContext | None = None
         self.__now: datetime.datetime | None = None
-        self._subtest_failures: list[tuple[unittest.TestCase, OptExcInfo]] = []
+        self._subtest_failures: list[DetailsDict] = []
 
     def _get_failfast(self) -> bool:
         return len(self.targets) == 2
@@ -2256,22 +2256,8 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         if self._subtest_failures:
             test_id = test.id()
             now = self._now()
-            # Emit traceback for each failed subtest as a file attachment
-            for subtest, err in self._subtest_failures:
-                # Use subtest description to create unique attachment name
-                subtest_desc = subtest._subDescription()  # type: ignore[attr-defined]
-                attachment_name = f"traceback {subtest_desc}"
-                content = TracebackContent(err, subtest)
-                mime_type = repr(content.content_type)
-                file_bytes = b"".join(content.iter_bytes())
-                self.status(
-                    file_name=attachment_name,
-                    file_bytes=file_bytes,
-                    eof=True,
-                    mime_type=mime_type,
-                    test_id=test_id,
-                    timestamp=now,
-                )
+            for details in self._subtest_failures:
+                self._emit_details(test_id, details, now)
             # Emit final fail status for the parent test
             self.status(
                 test_id=test_id,
@@ -2419,7 +2405,10 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         """
         # Collect failures to report when the parent test completes
         if err is not None:
-            self._subtest_failures.append((subtest, err))
+            label = subtest._subDescription()  # type: ignore[attr-defined]
+            self._subtest_failures.append(
+                {f"traceback {label}": TracebackContent(err, subtest)}
+            )
 
     def _check_args(self, err: OptExcInfo | None, details: DetailsDict | None) -> None:
         param_count = 0
