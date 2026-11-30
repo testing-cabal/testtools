@@ -7,6 +7,8 @@ import io
 import sys
 import traceback
 
+from fixtures import WarningsCapture, WarningsFilter
+
 import testtools
 from testtools.compat import (
     reraise,
@@ -221,6 +223,27 @@ class TestTextRepr(testtools.TestCase):
 class TestReraise(testtools.TestCase):
     """Tests for trivial reraise wrapper needed for Python 2/3 changes"""
 
+    def setUp(self):
+        super().setUp()
+        self.useFixture(
+            WarningsFilter(
+                [
+                    {
+                        "action": "always",
+                        "message": r"^This is not necessary in Python 3\.$",
+                        "category": DeprecationWarning,
+                    },
+                ]
+            )
+        )
+        self.warnings = self.useFixture(WarningsCapture())
+
+    def assert_deprecation_warning(self):
+        self.assertEqual(
+            [(DeprecationWarning, "This is not necessary in Python 3.")],
+            [(w.category, str(w.message)) for w in self.warnings.captures],
+        )
+
     def test_exc_info(self):
         """After reraise exc_info matches plus some extra traceback"""
         try:
@@ -237,6 +260,7 @@ class TestReraise(testtools.TestCase):
         self.assertEqual(
             expected_tb, traceback.extract_tb(_new_exc_info[2])[-len(expected_tb) :]
         )
+        self.assert_deprecation_warning()
 
     def test_custom_exception_no_args(self):
         """Reraising does not require args attribute to contain params"""
@@ -253,6 +277,7 @@ class TestReraise(testtools.TestCase):
         except CustomException:
             _exc_info = sys.exc_info()
         self.assertRaises(CustomException, reraise, *_exc_info)
+        self.assert_deprecation_warning()
 
 
 def test_suite():
