@@ -2326,29 +2326,7 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         else:
             test_id = test.id()
         if details is not None:
-            for name, content in details.items():
-                mime_type = repr(content.content_type)
-                file_bytes = None
-                for next_bytes in content.iter_bytes():
-                    if file_bytes is not None:
-                        self.status(
-                            file_name=name,
-                            file_bytes=file_bytes,
-                            mime_type=mime_type,
-                            test_id=test_id,
-                            timestamp=now,
-                        )
-                    file_bytes = next_bytes
-                if file_bytes is None:
-                    file_bytes = b""
-                self.status(
-                    file_name=name,
-                    file_bytes=file_bytes,
-                    eof=True,
-                    mime_type=mime_type,
-                    test_id=test_id,
-                    timestamp=now,
-                )
+            self._emit_details(test_id, details, now)
         if reason is not None:
             self.status(
                 file_name="reason",
@@ -2364,6 +2342,36 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
                 test_status=status,
                 test_tags=self.current_tags,
                 timestamp=now,
+            )
+
+    def _emit_details(
+        self,
+        test_id: str,
+        details: DetailsDict,
+        timestamp: datetime.datetime,
+    ) -> None:
+        for name, content in details.items():
+            mime_type = repr(content.content_type)
+            file_bytes = None
+            for next_bytes in content.iter_bytes():
+                if file_bytes is not None:
+                    self.status(
+                        file_name=name,
+                        file_bytes=file_bytes,
+                        mime_type=mime_type,
+                        test_id=test_id,
+                        timestamp=timestamp,
+                    )
+                file_bytes = next_bytes
+            if file_bytes is None:
+                file_bytes = b""
+            self.status(
+                file_name=name,
+                file_bytes=file_bytes,
+                eof=True,
+                mime_type=mime_type,
+                test_id=test_id,
+                timestamp=timestamp,
             )
 
     def addExpectedFailure(
