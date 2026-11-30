@@ -1364,20 +1364,60 @@ class TestExtendedToStreamDecorator(TestCase):
         self.assertEqual(event1.test_id, test_id)
         self.assertEqual(event1.test_status, "inprogress")
 
-        # The traceback attachment for the subtest
-        event2 = events[2]
-        assert isinstance(event2, _StatusEvent)
-        self.assertEqual(event2.test_id, test_id)
-        self.assertEqual(event2.file_name, "traceback (i=1)")
-        self.assertIn(b"AssertionError: subtest failed", event2.file_bytes)
+        # The traceback attachment may span several stream events.
+        attachments = events[2:-2]
+        for event in attachments:
+            self.assertEqual(event.test_id, test_id)
+            self.assertEqual(event.file_name, "traceback (i=1)")
+        self.assertIn(
+            b"AssertionError: subtest failed",
+            b"".join(event.file_bytes for event in attachments),
+        )
+        self.assertTrue(attachments[-1].eof)
 
         # The final fail status
-        event3 = events[3]
-        assert isinstance(event3, _StatusEvent)
-        self.assertEqual(event3.test_id, test_id)
-        self.assertEqual(event3.test_status, "fail")
+        self.assertEqual(events[-2].test_id, test_id)
+        self.assertEqual(events[-2].test_status, "fail")
+        self.assertEqual(events[-1], ("stopTestRun",))
 
-        self.assertEqual(events[4], ("stopTestRun",))
+    def test_testtools_subtest_failure_emits_parent_status(self):
+        events_during_subtests = []
+
+        class Case(TestCase):
+            def test_it(self):
+                for i in range(2):
+                    with self.subTest(i=i):
+                        self.addDetail("clue", text_content(f"clue {i}"))
+                        self.fail("boom")
+                    events_during_subtests.append(list(log._events))
+
+        case = Case("test_it")
+        log = LoggingStreamResult()
+        result = ExtendedToStreamDecorator(log)
+        result.startTestRun()
+        case.run(result)
+        result.stopTestRun()
+
+        self.assertEqual(
+            [(case.id(), "inprogress"), (case.id(), "fail")],
+            [
+                (event.test_id, event.test_status)
+                for event in log._events
+                if event[0] == "status" and event.test_status is not None
+            ],
+        )
+
+        # Details are buffered until the parent finishes, not emitted twice.
+        self.assertEqual([2, 2], [len(e) for e in events_during_subtests])
+        for i in range(2):
+            self.assertEqual(
+                f"clue {i}".encode(),
+                b"".join(
+                    event.file_bytes
+                    for event in log._events
+                    if event[0] == "status" and event.file_name == f"clue (i={i})"
+                ),
+            )
 
     def test_subtest_success_no_events(self):
         # Test that successful subtests don't generate events
@@ -1464,21 +1504,22 @@ class TestExtendedToStreamDecorator(TestCase):
         assert isinstance(event1, _StatusEvent)
         self.assertEqual(event1.test_status, "inprogress")
 
-        # Two traceback attachments
-        event2 = events[2]
-        assert isinstance(event2, _StatusEvent)
-        self.assertEqual(event2.file_name, "traceback (i=1)")
-        self.assertIn(b"subtest 1 failed", event2.file_bytes)
-        event3 = events[3]
-        assert isinstance(event3, _StatusEvent)
-        self.assertEqual(event3.file_name, "traceback (i=2)")
-        self.assertIn(b"subtest 2 failed", event3.file_bytes)
+        # Two traceback attachments, possibly split across stream events.
+        for i in (1, 2):
+            attachments = [
+                event
+                for event in events[2:-2]
+                if event.file_name == f"traceback (i={i})"
+            ]
+            self.assertIn(
+                f"subtest {i} failed".encode(),
+                b"".join(event.file_bytes for event in attachments),
+            )
+            self.assertTrue(attachments[-1].eof)
 
         # Final fail status
-        event4 = events[4]
-        assert isinstance(event4, _StatusEvent)
-        self.assertEqual(event4.test_status, "fail")
-        self.assertEqual(events[5], ("stopTestRun",))
+        self.assertEqual(events[-2].test_status, "fail")
+        self.assertEqual(events[-1], ("stopTestRun",))
 
 
 class TestResourcedToStreamDecorator(TestCase):

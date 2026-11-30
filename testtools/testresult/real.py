@@ -2224,7 +2224,7 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         self._started = False
         self._tags: TagContext | None = None
         self.__now: datetime.datetime | None = None
-        self._subtest_failures: list[tuple[unittest.TestCase, OptExcInfo]] = []
+        self._subtest_failures: list[DetailsDict] = []
 
     def _get_failfast(self) -> bool:
         return len(self.targets) == 2
@@ -2254,32 +2254,7 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         # for the parent test. When all subtests pass, unittest calls
         # addSuccess for the parent, so we don't need to emit a status here.
         if self._subtest_failures:
-            test_id = test.id()
-            now = self._now()
-            # Emit traceback for each failed subtest as a file attachment
-            for subtest, err in self._subtest_failures:
-                # Use subtest description to create unique attachment name
-                subtest_desc = subtest._subDescription()  # type: ignore[attr-defined]
-                attachment_name = f"traceback {subtest_desc}"
-                content = TracebackContent(err, subtest)
-                mime_type = repr(content.content_type)
-                file_bytes = b"".join(content.iter_bytes())
-                self.status(
-                    file_name=attachment_name,
-                    file_bytes=file_bytes,
-                    eof=True,
-                    mime_type=mime_type,
-                    test_id=test_id,
-                    timestamp=now,
-                )
-            # Emit final fail status for the parent test
-            self.status(
-                test_id=test_id,
-                test_status="fail",
-                test_tags=self.current_tags,
-                timestamp=now,
-            )
-        # Clear subtest tracking
+            self._convert(test, None, {}, "fail")
         self._subtest_failures = []
 
     def addError(
@@ -2321,34 +2296,20 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
             details = {
                 f"{name} {label}": detail for name, detail in (details or {}).items()
             }
+            if status == "fail":
+                self._subtest_failures.append(details)
+                return
             if status not in ("skip", "xfail"):
                 status = None  # type: ignore[assignment]
         else:
             test_id = test.id()
+            if status == "fail":
+                # Flush buffered subtest details before completing the parent.
+                for subtest_details in self._subtest_failures:
+                    self._emit_details(test_id, subtest_details, now)
+                self._subtest_failures = []
         if details is not None:
-            for name, content in details.items():
-                mime_type = repr(content.content_type)
-                file_bytes = None
-                for next_bytes in content.iter_bytes():
-                    if file_bytes is not None:
-                        self.status(
-                            file_name=name,
-                            file_bytes=file_bytes,
-                            mime_type=mime_type,
-                            test_id=test_id,
-                            timestamp=now,
-                        )
-                    file_bytes = next_bytes
-                if file_bytes is None:
-                    file_bytes = b""
-                self.status(
-                    file_name=name,
-                    file_bytes=file_bytes,
-                    eof=True,
-                    mime_type=mime_type,
-                    test_id=test_id,
-                    timestamp=now,
-                )
+            self._emit_details(test_id, details, now)
         if reason is not None:
             self.status(
                 file_name="reason",
@@ -2364,6 +2325,36 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
                 test_status=status,
                 test_tags=self.current_tags,
                 timestamp=now,
+            )
+
+    def _emit_details(
+        self,
+        test_id: str,
+        details: DetailsDict,
+        timestamp: datetime.datetime,
+    ) -> None:
+        for name, content in details.items():
+            mime_type = repr(content.content_type)
+            file_bytes = None
+            for next_bytes in content.iter_bytes():
+                if file_bytes is not None:
+                    self.status(
+                        file_name=name,
+                        file_bytes=file_bytes,
+                        mime_type=mime_type,
+                        test_id=test_id,
+                        timestamp=timestamp,
+                    )
+                file_bytes = next_bytes
+            if file_bytes is None:
+                file_bytes = b""
+            self.status(
+                file_name=name,
+                file_bytes=file_bytes,
+                eof=True,
+                mime_type=mime_type,
+                test_id=test_id,
+                timestamp=timestamp,
             )
 
     def addExpectedFailure(
@@ -2411,7 +2402,10 @@ class ExtendedToStreamDecorator(CopyStreamResult, StreamSummary, TestControl):
         """
         # Collect failures to report when the parent test completes
         if err is not None:
-            self._subtest_failures.append((subtest, err))
+            label = subtest._subDescription()  # type: ignore[attr-defined]
+            self._subtest_failures.append(
+                {f"traceback {label}": TracebackContent(err, subtest)}
+            )
 
     def _check_args(self, err: OptExcInfo | None, details: DetailsDict | None) -> None:
         param_count = 0
