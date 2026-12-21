@@ -179,6 +179,8 @@ class _CombinedMatcher(Matcher[dict[Any, Any]]):
         return f"{self.__class__.__name__}({self.format_expected(self._expected)})"
 
     def match(self, observed: dict[Any, Any]) -> Mismatch | None:
+        if not callable(getattr(observed, "keys", None)):
+            return Mismatch(f"{observed!r} is not a mapping")
         matchers = {k: v(self._expected) for k, v in self.matcher_factories.items()}
         return MatchesAllDict(matchers).match(observed)
 

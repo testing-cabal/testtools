@@ -14,6 +14,10 @@ Bug fixes
   remained in progress in subunit streams, causing runners such as stestr
   to report an unfinished test instead of counting a failure.
 
+* Report a mismatch when ``MatchesDict``, ``ContainsDict`` or ``ContainedByDict``
+  encounters a value without a ``keys()`` method, so failures in nested
+  dictionaries identify the affected key. (#267)
+
 2.9.2
 ~~~~~
 

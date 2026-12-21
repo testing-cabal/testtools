@@ -132,6 +132,12 @@ class TestMatchesDict(TestCase, TestMatchersInterface):
     ]
 
     describe_examples: ClassVar = [
+        ("None is not a mapping", None, matches_matcher),
+        (
+            "Differences: {\n  'result': [] is not a mapping,\n}",
+            {"result": []},
+            MatchesDict({"result": MatchesDict({})}),
+        ),
         (
             "Missing: {\n  'baz': Not(Equals('qux')),\n  'foo': Equals('bar'),\n}",
             {},
@@ -191,6 +197,7 @@ class TestContainsDict(TestCase, TestMatchersInterface):
     ]
 
     describe_examples: ClassVar = [
+        ("[] is not a mapping", [], matches_matcher),
         (
             "Missing: {\n  'baz': Not(Equals('qux')),\n  'foo': Equals('bar'),\n}",
             {},
@@ -245,6 +252,7 @@ class TestContainedByDict(TestCase, TestMatchersInterface):
     ]
 
     describe_examples: ClassVar = [
+        ("[{}] is not a mapping", [{}], matches_matcher),
         (
             "Differences: {\n  'baz': 'qux' matches Equals('qux'),\n}",
             {"foo": "bar", "baz": "qux"},
